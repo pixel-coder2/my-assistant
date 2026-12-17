@@ -1,74 +1,165 @@
-# 课程任务截止提醒助手
+# 课程截止提醒助手
 
-把"下周三交实验报告"这样的一句话记成结构化任务，并在临近截止时提醒你。大模型只做自然语言解析的增强，**不配密钥也能完整使用**。
+把课程群里的一句“下周三前交实验报告”变成一条能排序、能倒计时、能提醒的本地任务。
+**核心零第三方依赖；大模型只是可选的解析增强，没有密钥也能完整使用。**
+
+- 适合谁：课程作业、实验报告、小测等截止事项容易看漏的同学（命令行本地工具）。
+- 一句话演示：`python -m src.cli add "#编译原理 重要：下周三提交实验报告"` → 截止 2026-12-23、优先级高、课程“编译原理”、标题“实验报告”。
+- 诚信说明：自动测试不联网、不调用真实付费 API；真实模型适配器用桩 SDK 验证调用契约。没有虚构用户试用或双模型对比。
 
 ## 5 分钟跑起来
 
-环境：Python 3.8+，无需安装任何依赖即可运行核心功能和测试。
+环境：Python 3.8+（本机验证用 Python 3.14），核心与测试无需 `pip install`。以下 PowerShell 命令都在**仓库根目录**执行。
 
-```bash
-# 1. 进入目录
+```powershell
 cd my-assistant
 
-# 2. 跑测试（27 个，零依赖）
-python -m unittest discover -s tests
+# 1) 自动测试：64 个，固定日期、独立临时目录、不需要密钥或网络
+python -m unittest discover -s tests -v
 
-# 3. 添加任务（数据默认存 ~/.deadline_assistant/tasks.json）
-python -m src.cli add "#数据结构 重要：下周三提交实验报告"
-python -m src.cli add "明天下午交线性代数作业"
+# 2) 用单独的演示数据文件，避免碰真实任务（该 json 已被 .gitignore 忽略）
+$env:ASSISTANT_DB = (Join-Path $PWD "demo-tasks.json")
+Remove-Item Env:ASSISTANT_API_KEY -ErrorAction SilentlyContinue   # 确认演示规则路径
 
-# 4. 查看与提醒
+# 3) 添加三条任务
+python -m src.cli add "#编译原理 重要：下周三提交实验报告"
+python -m src.cli add "明天下午提交线性代数作业"
+python -m src.cli add "今天交小测"
+
+# 4) 查看、提醒、完成、统计
 python -m src.cli list
 python -m src.cli remind --days 7
+python -m src.cli done <把这里换成 list 里的 ID 前 4 位>
+python -m src.cli stats
 ```
+
+2026-12-17 的实测片段（ID 每次生成都是随机值）：
+
+```text
+$ python -m src.cli remind --days 7
+今天起 7 天内到期 3 条：
+[2a3e2613] 2026-12-17 | 今天截止 | 中优先 | 待办 | 交小测
+[ab057951] 2026-12-18 | 明天截止 | 中优先 | 待办 | 线性代数作业
+[e5169dd0] 2026-12-23 | 还有6天 | 高优先 | 待办 | 实验报告 #编译原理
+
+$ python -m src.cli done e5169dd0
+已标记完成
+
+$ python -m src.cli stats
+总计 3 | 已完成 1 | 待办 2 | 逾期 0
+```
+
+> 数据默认保存到 `~/.deadline_assistant/tasks.json`；上面的 `ASSISTANT_DB` 只在当前终端会话生效。用完删除 `demo-tasks.json` 即可。
 
 ## 命令一览
 
 | 命令 | 作用 |
 |---|---|
-| `add "自然语言描述" [--ai]` | 添加任务，`--ai` 启用大模型解析 |
-| `list` | 列出全部任务 |
-| `remind --days N` | 未来 N 天内到期提醒（默认 7） |
-| `done <id前4位>` | 标记完成 |
-| `rm <id前4位>` | 删除任务 |
-| `stats` | 统计概览 |
+| `add "自然语言" [--ai]` | 添加任务；不加 `--ai` 时只走规则解析，不联网 |
+| `list` | 列出全部任务（含已完成），按截止日升序；同一天高优先级在前 |
+| `remind --days N` | 今天到第 N 天（两端都含）内到期且未完成的任务；默认 7，范围 0–3650 |
+| `done <ID前缀>` | 标记完成；完成后仍可在 `list` 中看到“已完成”，但不再提醒 |
+| `rm <ID前缀>` | 删除任务；空 ID、歧义前缀会被拒绝且不改数据 |
+| `stats` | 总数 / 已完成 / 待办 / 逾期（未完成且截止日早于今天） |
 
-## 配置模型（可选）
+支持的日期写法：`2026-12-25`、`2026/12/25`、`2026年12月25日`、`12月25日`、`12/25`、`今天/明天/后天/大后天`、`3天后`、`2周后`、`周五/本周五/下周三/下下周三`、`月底/月末`。无日期时默认**明天**并在内部标记 `date_inferred`；不带年份按当年处理。完整规则和边界见 [docs/spec.md](docs/spec.md)。
 
-```bash
-# Windows PowerShell
-$env:ASSISTANT_API_KEY = "你的密钥"
-$env:ASSISTANT_MODEL = "gpt-4o-mini"   # 可选
+## 配置 AI（可选）
 
-# 安装 SDK
-pip install openai
+只有显式加 `--ai` 才会尝试调用大模型；没密钥、没装 SDK、网络或输出异常都会**自动降级**到规则解析，添加任务仍然成功。适合演示时断网、答辩现场没有 API Key 的情况。
 
-# 使用 AI 解析
+```powershell
+pip install "openai>=1.0"        # 可选依赖，核心与测试不需要
+$env:ASSISTANT_API_KEY = Read-Host "粘贴 API Key（只进当前终端环境变量，不写入仓库）"
+$env:ASSISTANT_MODEL = "gpt-4o-mini"   # 可选，默认即 gpt-4o-mini
 python -m src.cli add "下周五前把机器学习作业交了，重要" --ai
 ```
 
-密钥只从环境变量读取，不会写入代码或仓库。模型输出非法时自动降级到规则解析。
+- 密钥只从环境变量 `ASSISTANT_API_KEY` 读取，不提供命令行密钥参数，不写进任何文件、日志或异常信息。
+- `.env.example` 只是变量清单且值为空；程序**不会**自动读取 `.env`，请在终端或系统环境变量里设置。
+- 模型必须返回一个 JSON 对象，字段为 `title / due_date / course / priority`。落库前逐字段校验：标题非空且 ≤120 字、课程 ≤40 字、优先级只能是 `low/normal/high`、日期只收严格 `YYYY-MM-DD` 或 `null`；任何控制/格式字符（如 ESC）直接拒绝并回退规则。
+- 无密钥时实跑 `--ai` 的真实输出：
 
-自定义数据文件位置：`ASSISTANT_DB` 环境变量。
+```text
+$ python -m src.cli add "明天提交英语作文" --ai
+已添加 [01ea10df] 英语作文
+截止: 2026-12-18 | 优先级: 中 | 课程: 未标注
+解析: 规则解析（AI 未配置或缺少 SDK，已自动降级）
+```
+
+真实的 OpenAI 调用需要你自备密钥后手动验证；自动测试用 `FakeModel` 和假 SDK client 验证代码路径，不把未跑过的网络调用写成已验证。
+
+## 测试与验收
+
+```powershell
+python -m unittest discover -s tests -v    # 64 tests OK
+```
+
+| 验收 | 覆盖内容 | 主要测试 |
+|---|---|---|
+| AC1 | 自然语言添加，抽取标题/截止日/优先级/课程 | `test_ac1_add_task_with_rule` |
+| AC2 | `list` 包含全部任务，按截止日排序、同日高优先级在前 | `test_ac2_list_all_sorted`、`test_full_command_flow` |
+| AC3 | 提醒窗口含两端，排除逾期/已完成/超窗；排序；非法天数 | `test_ac3_remind_window`、`test_ac3_zero_days_means_today`、`test_remind_days_upper_bound_and_type` |
+| AC4 | 完成、删除、未知 ID、空/歧义前缀不改数据 | `test_ac4_*` 四个、`test_unknown_done_and_remove_return_nonzero` |
+| AC5 | 总数/完成/待办/逾期统计 | `test_ac5_stats` |
+| AC6 | 假模型合法字段被采用、非法输出降级 | `test_ac6_*`、`test_fake_model_*` |
+
+评分要求的“至少 3 个边界”实际写了 **10 组**（B1–B10），见 [docs/spec.md](docs/spec.md) 第 5 节；假模型测试覆盖合法载荷、非法 priority/date/course、非对象、异常、控制字符等。所有测试不联网、不依赖真实密钥，日期固定为 2026-12-17，每个用例使用独立临时目录。
+
+## 安全与质量审查 8 问
+
+1. **有没有密钥或令牌可能进入仓库？** 没有。只从环境变量 `ASSISTANT_API_KEY` 读取；`.env.example` 值为空；`.gitignore` 排除 `.env*`、`*.key`、任务 `*.json`、缓存和临时文件；提交前用 `git grep` 与 `git status` 复核。
+2. **AI 不可用时核心还能用吗？** 能。无密钥、缺 SDK、调用异常、模型输出非法都回退到规则解析；CLI 的 `test_add_ai_without_key_degrades_and_still_saves` 实跑无密钥 `--ai` 仍创建成功，并如实显示“已自动降级”。
+3. **模型输出逐字段校验了吗？** 是。`validate_model_output` 检查 title/priority/course/date；拒绝空值、超长、伪日期、`2026-12-22garbage`、带时间字符串、ESC/双向控制符，失败回退规则且 `source=rule`。
+4. **用户输入有边界保护吗？** 有。空/纯空白、非字符串、>500 字、控制字符、负数/过大提醒天数、空或歧义 ID 都有测试；空 ID 不再可能匹配全部任务。
+5. **数据损坏会不会静默写坏？** 不会。损坏 JSON、非数组顶层、字段类型错误都明确抛 `ValidationError`；保存用同目录临时文件 + `fsync` + `os.replace`；测试确认没有 `.tmp` 残留。
+6. **依赖真实且最小吗？** 是。核心只用标准库；`openai>=1.0` 只供真实 `--ai` 适配器可选使用；测试用 `FakeModel` 和桩 SDK，不靠 mock 网络假装真实集成。
+7. **测试独立可重复吗？** 是。64 个 `unittest`，固定日期 `2026-12-17`、独立临时目录、不联网、不需要真实 key；一条命令全绿。
+8. **文档与提交诚实一致吗？** 是。AC1–AC6、B1–B10 与实际测试名逐条对应；`docs/ai-log.md` 保留修改前探针输出、失败断言和修正；当前 Git 历史为 12 条按逻辑拆分的提交，没有虚构用户反馈或模型对比数据。
+
+完整的 AI 协作规则和 8 问清单在 [AGENTS.md](AGENTS.md)；逐条协作记录与 200 字反思在 [docs/ai-log.md](docs/ai-log.md)。
 
 ## 项目结构
 
-```
+```text
 my-assistant/
-├── spec.md              一页纸规格 + 验收标准
-├── docs/ai-log.md       AI 协作日志
+├── README.md                 五分钟上手、验收、8 问清单
+├── AGENTS.md                 给 AI 助手和后续维护者的项目规则
+├── requirements.txt          核心零依赖，仅说明可选 openai
+├── .env.example              变量清单（密钥值留空）
+├── .gitignore                 密钥、任务 JSON、缓存、临时文件
+├── docs/
+│   ├── spec.md               一页纸规格：范围 / 非目标 / AC / 边界
+│   └── ai-log.md             AI 协作日志、真实探针、200 字反思、答辩速记
 ├── src/
-│   ├── models.py        数据模型与校验
-│   ├── parser.py        规则解析器（无模型兜底）
-│   ├── ai.py            模型适配器 + 输出校验 + 假模型
-│   ├── store.py         JSON 持久化（原子写入）
-│   ├── service.py       业务逻辑
-│   └── cli.py           命令行入口
-└── tests/               27 个测试，覆盖 AC + 边界 + 假模型
+│   ├── models.py             Task 数据模型、字段校验、控制字符检查
+│   ├── parser.py             规则解析器（无模型兜底）
+│   ├── ai.py                 模型适配器 + 严格输出校验 + FakeModel
+│   ├── store.py              JSON 原子持久化与严格加载
+│   ├── service.py            业务逻辑：增删、排序、提醒、统计
+│   └── cli.py                命令行参数、格式化、降级提示
+└── tests/
+    ├── support.py            独立临时目录与固定测试日期
+    ├── test_parser.py        17 个规则解析测试
+    ├── test_service.py       14 个 AC 与排序/边界测试
+    ├── test_ai.py            16 个假模型、校验与适配器契约测试
+    ├── test_edge.py          10 个边界、存储与密钥隔离测试
+    └── test_cli.py           7 个真实命令流程测试
 ```
 
-## 设计取舍
+## 设计取舍与代码导览（答辩用）
 
-- **命令行而非前端**：AI 能生成前端代码，但答辩时需要逐行解释，命令行范围可控、可测试。
-- **规则兜底**：AI 是增强不是依赖，断网或无密钥时核心功能照常工作。
-- **输出校验**：模型给的任何字段都校验，非法即降级，防止"幻觉"污染数据。
+- **为什么不用 Web 前端？** 命令行范围可控、零部署、每行都讲得清；这个问题的核心是“快速记下 + 不忘记”，不是界面。
+- **AI 放哪、不放哪？** 只在 `add --ai` 的字段抽取边界用模型，`parse_task` 校验失败就回退规则。增、查、提醒、完成、删除、统计完全不依赖模型。
+- **数据怎么保证不丢？** `TaskStore.save` 先写同目录临时文件并 `fsync`，再用 `os.replace` 原子替换；`load` 对损坏 JSON 和畸形记录明确报错，不擅自覆盖用户数据。
+- **为什么 `list` 不把已完成挪到最后？** AC2 明确要按截止日升序；完成状态用“已完成”标出，`remind` 才过滤。两件事分开，行为可检验。
+- **为什么空 ID 会出大事？** Python 中 `"abcd".startswith("")` 为真，空串会匹配所有任务；现在所有 ID 操作统一走 `_resolve`：空串报错，命中多条报歧义，找不到才返回未找到。
+- **读代码顺序**：`models.py`（字段约束）→ `parser.py`（无模型时怎么抽）→ `ai.py`（模型边界与降级）→ `service.py`（业务与窗口）→ `store.py`（原子写）→ `cli.py`（命令和展示）。
+- **答辩故事**：`docs/ai-log.md` 的“答辩速记”里写了“空 ID 前缀把任务删光”的发现、探针、修复和回归测试，可以直接用 2 分钟讲。
+
+## 已知边界（诚实说明）
+
+- 提醒只在运行 `remind` 时打印，没有后台常驻、系统通知或微信/邮件推送；不自动读课程群，需要用户把一句话交给 `add`。
+- 只解析**日期**，不解析具体时刻/时区/农历/节假日；同一天内的排序用优先级，不按钟点。
+- 不写年份的日期按当年处理，已过去的日期照实保存（可用于补记逾期任务），不自动跨年。
+- 自动测试不调用真实大模型；真实 API 需要自备密钥手动验证。本次没有做真实用户试用、双模型对比、MCP/Skill 加分项，也不虚构这些证据。
