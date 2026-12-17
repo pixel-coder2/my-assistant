@@ -1,0 +1,19 @@
+# 密钥与本地配置
+.env
+*.key
+ASSISTANT_API_KEY*
+
+# 运行产生的数据
+*.json
+!requirements*.json
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# 虚拟环境
+venv/
+.venv/
+ENV/
