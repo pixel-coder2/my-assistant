@@ -1,13 +1,15 @@
-# 密钥与本地配置
+# 密钥与本地环境文件（示例模板要保留）
 .env
+.env.*
+!.env.example
 *.key
 ASSISTANT_API_KEY*
 
-# 运行产生的数据
+# 任务数据与本地演示数据（避免把个人任务提交到仓库）
 *.json
 !requirements*.json
 
-# Python 缓存
+# Python 缓存与打包产物
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -17,3 +19,6 @@ __pycache__/
 venv/
 .venv/
 ENV/
+
+# 临时文件
+*.tmp
