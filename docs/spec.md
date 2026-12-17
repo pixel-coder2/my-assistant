@@ -26,7 +26,7 @@
 
 ### 规则解析（无模型时的完整路径）
 
-- **日期**：`2026-12-25`、`2026/12/25`、`2026年12月25日`、`12月25日`、`12/25`；`今天/明天/后天/大后天`；`N天后`、`N周后`；`周几/本周几/下周几/下下周几`；`月底/月末`。不带年份按当年，已过去的日期照实保存；无法解析的日期不猜测。
+- **日期**：`2026-12-25`、`2026/12/25`、`2026年12月25日`、`12月25日`、`12/25`；`今天/明天/后天/大后天`；`N天后`、`N周后`；`周几/本周几/下周几/下下周几`；`月底/月末`。不带年份按当年，已过去的日期照实保存；无法解析的日期不猜测，末尾多出的数字也不截断（`2026-12-250` 不是合法日期）。
 - **优先级**：出现“重要/紧急/必交/尽快/DDL”等为 high；“可选/有空/选做”等为 low；`不急/不着急/不重要` 是否定词，不会把“急/重要”误判为 high；否则 normal。
 - **课程**：`#标签` 或 `【课程】`；未标注为空串。
 - **兜底**：规则完全没找到日期时，按**明天**创建，并将 `date_inferred` 标为 true（不假装识别出了日期）。
@@ -62,7 +62,7 @@
 | B1 | 输入为空或纯空白 | `ValidationError`，不创建任务文件 | `test_edge_empty_input` |
 | B2 | 文本里没有日期 | 规则或模型给 null 时都默认明天，并标记推断 | `test_edge_no_date_defaults_tomorrow` |
 | B3 | `remind --days -1` 或过大/布尔值 | `ValidationError`，不返回提醒 | `test_edge_negative_days`、`test_remind_days_upper_bound_and_type` |
-| B4 | “大后天”/“不急但重要”/“重点交通规则” | 分别得到 +3 天、high、保留正文，不被短词或单字清洗误伤 | `test_big_after_tomorrow_is_not_swallowed_by_after_tomorrow`、`test_priority_low_and_negation`、`test_title_keeps_meaningful_words` |
+| B4 | “大后天”/“不急但重要”/“重点交通规则”/`2026-12-250` | 分别得到 +3 天、high、保留正文、不把末尾多一位的日期截成合法日期（不被短词、单字清洗或部分匹配误伤） | `test_big_after_tomorrow_is_not_swallowed_by_after_tomorrow`、`test_priority_low_and_negation`、`test_title_keeps_meaningful_words`、`test_invalid_date_is_not_guessed` |
 | B5 | 空 ID 前缀、歧义前缀、未知 ID | 空/歧义报错且数据和完成状态不变；未知返回 False/非零退出 | `test_ac4_empty_id_is_rejected_without_touching_tasks`、`test_ac4_ambiguous_prefix_is_rejected_without_change`、`test_unknown_done_and_remove_return_nonzero` |
 | B6 | JSON 损坏、顶层不是数组、记录字段类型不对 | 明确 `ValidationError`，不静默把 `"false"` 当成布尔值 | `test_corrupted_store_json`、`test_store_top_level_must_be_list`、`test_malformed_task_record_is_rejected` |
 | B7 | 模型输出不是对象、标题空/超长、priority/date/course 非法、夹带 ESC 或双向控制符、调用异常 | 校验失败或调用异常，自动回退规则且结果无控制字符 | `test_invalid_title_or_priority_falls_back`、`test_invalid_course_or_empty_date_falls_back`、`test_fake_model_garbage_after_iso_date_is_rejected`、`test_terminal_escape_in_model_title_is_rejected_and_never_survives`、`test_model_exception_falls_back` |

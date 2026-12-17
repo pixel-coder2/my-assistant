@@ -51,7 +51,7 @@ def parse_due_date(text: str, today: Optional[date] = None) -> Tuple[Optional[da
 
     # 1a. 完整日期：2026-12-20 / 2026/12/20 / 2026年12月20日
     m = re.search(
-        r"(?<!\d)(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})(?:\s*[日号])?",
+        r"(?<!\d)(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})(?:\s*[日号])?(?!\d)",
         text,
     )
     if m:

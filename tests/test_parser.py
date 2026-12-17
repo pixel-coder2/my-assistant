@@ -28,6 +28,9 @@ class ParserTests(unittest.TestCase):
     def test_invalid_date_is_not_guessed(self):
         self.assertEqual(parse_due_date("2月30日交报告", TODAY), (None, ""))
         self.assertEqual(parse_due_date("2026-13-40交报告", TODAY), (None, ""))
+        # 日期末尾多出的数字不能被当成无关文字而截成“12-25”。
+        self.assertEqual(parse_due_date("2026-12-250交报告", TODAY), (None, ""))
+        self.assertEqual(parse_due_date("2026年12月250日交报告", TODAY), (None, ""))
 
     def test_relative_days(self):
         self.assertEqual(parse_due_date("今天交", TODAY)[0], TODAY)
