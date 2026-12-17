@@ -19,11 +19,17 @@ class TaskStore:
             return []
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise ValidationError(f"任务文件损坏: {exc}") from exc
         if not isinstance(raw, list):
             raise ValidationError("任务文件顶层必须是数组")
-        return [Task.from_dict(item) for item in raw]
+        tasks: List[Task] = []
+        for index, item in enumerate(raw, start=1):
+            try:
+                tasks.append(Task.from_dict(item))
+            except ValidationError as exc:
+                raise ValidationError(f"第 {index} 条任务记录非法: {exc}") from exc
+        return tasks
 
     def save(self, tasks: List[Task]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,7 +37,7 @@ class TaskStore:
         fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(payload)
+                fh.write(payload + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, self.path)
