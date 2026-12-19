@@ -17,7 +17,8 @@
 | 7 | 按评分表重写一页规格、README、AGENTS.md 和配置模板，并逐条核对测试名 | `docs/spec.md`、`README.md`、`AGENTS.md`、`.env.example`；含 AC1–AC6、边界 B1–B10、降级边界、8 问安全清单 | 用 `unittest` 实际列出当时的 64 个测试名逐一对照文档；实跑 README 的演示命令；`git grep` 查硬编码密钥 | AI 初稿写过不存在的 `test_absent_key_cli`，还说“核心模块不 import 模型客户端”；我核对后改成真实的 `test_add_ai_without_key_degrades_and_still_saves`，精确表述为“`openai` 导入失败也不影响核心”。当时 README 的 64 个测试与套件一致；加分项后同步为 72 |
 | 8 | 整理 Git 历史；把改好的仓库写回原目录并做最终验收 | 按“模型→解析→服务→AI→存储→CLI→规格→规则→配置→README→日志→解析补查”的逻辑提交；每条提交只做一件事 | `git log --oneline`、`git status --short`、`git fsck`；在原目录再跑全套测试和无密钥现场命令；最后补查 `2026-12-250` 解析并同步文档计数 | 基础交付共 13 条提交（超过要求的 8 条），工作区干净；原目录复测通过，未提交任何任务 JSON、密钥或临时文件 |
 | 9（12-19） | 按评分表追加“自己写 MCP 服务器”加分项，不引入第三方 MCP SDK | `src/mcp_server.py`：零依赖 stdio JSON-RPC 2.0 适配层，`initialize/ping/tools/list/tools/call`，6 个工具全部复用 `TaskService`；`tests/test_mcp.py` 8 个协议/工具测试；`src/cli.py` 只把 `db_path_from_env` 公开供复用 | 先跑 `python -m unittest tests.test_mcp -v` → 8/8；再跑全套 → **72 tests OK**；另用 `subprocess` 真启动 `python -m src.mcp_server`，从 stdin 发 initialize/tools/list/add_task/list_tasks，从 stdout 收到预期 JSON，stderr 为空、退出码 0 | 首跑即通过；真实子进程冒烟也通过（ID `d829a7ff`、截止 2026-12-23、标题“实验报告”）。未在 Claude Desktop/Cursor 等第三方客户端实测，文档按这个边界写 |
-| 10（12-19） | 把已修复的模型输出 ESC 问题整理成可复核的安全案例，并同步全仓库测试与提交计数 | `docs/security-case.md`：修改前探针、影响、根因、`clean_text`/严格日期修复、回归测试和残余风险；README/AGENTS/规格/本日志把 64 改为 72、13 改为 14 并链接案例 | 用 `unittest` 实际列出 72 个测试名逐一对照文档；重跑全套 `python -m unittest discover -s tests -v`；执行 `git diff --check` 与 `git status --short` | 采纳。只整理真实发生并已修复的问题；最终 14 条提交（超过 8 条），未做真实用户试用、双模型对比或 Skill，也没有把这些写成已完成 |
+| 10（12-19） | 把已修复的模型输出 ESC 问题整理成可复核的安全案例，并同步全仓库测试与提交计数 | `docs/security-case.md`：修改前探针、影响、根因、`clean_text`/严格日期修复、回归测试和残余风险；README/AGENTS/规格/本日志把 64 改为 72、13 改为 14 并链接案例 | 用 `unittest` 实际列出 72 个测试名逐一对照文档；重跑全套 `python -m unittest discover -s tests -v`；执行 `git diff --check` 与 `git status --short` | 采纳。只整理真实发生并已修复的问题；该次完成时共有 14 条提交，当时未做真实用户试用、双模型对比或 Skill，也没有把这些写成已完成 |
+| 11（12-19） | 整理同学 A 的真实试用反馈，并按反馈改进文档与降级提示 | 原始记录写入 `docs/user-trial.md`（已同意匿名、演示数据）；README 增加普通 PowerShell 打开说明和 `remind --days 0/3/30` 示例；`cli.describe_parse` 的无 AI 配置提示补充 `ASSISTANT_API_KEY`、`openai` 与 README 指引；没有采纳“必须用管理员打开 PowerShell”的错误因果，改为核实后写成“普通 PowerShell 即可，不需要管理员” | 逐条对照实际行为核实管理员说法；扩展 `test_add_ai_without_key_degrades_and_still_saves` 断言输出含 `ASSISTANT_API_KEY` 和 `README`；重跑全套 **72 tests OK**；再次检查 README 示例与 CLI 真实输出一致 | 采纳建议 2、3；建议 1 只采纳其真实困惑，不采纳错误原因。没有在修改后再次请同学 A 复测，不把未发生的回访写成已验证；最终 15 条提交 |
 
 ## 二、修改前探针（真实输出节选）
 
@@ -53,6 +54,7 @@ remaining = [t for t in tasks if not t.id.startswith(task_id)]
 
 - **MCP 服务器**：它是适配层，不是第二个业务系统。`serve` 从 stdin 逐行读 JSON-RPC，`handle_message` 分发 `initialize / tools/list / tools/call`，每个工具最终调用 `TaskService`，所以业务校验与 CLI 一致。stdout 必须只写协议 JSON，日志不能混入；未知工具返回 JSON-RPC `-32602`，参数/业务校验失败写到工具结果的 `isError: true`。
 - **安全案例**：原 `validate_model_output` 只检查非空和长度，带 ESC 的 title 被接受后直接 `print` 到终端。修复是 `clean_text` 共享校验 + 模型校验失败回退规则；`docs/security-case.md` 里有修改前证据、根因、修复和回归测试。
+- **真实用户试用**：同学 A 本人完成主流程，认可提醒并愿意继续用，同时暴露了 PowerShell 入门和 `--ai` 配置指引的文档缺口；我们照实记录在 `docs/user-trial.md`，纠正“需要管理员”的错误建议，补文档、改提示并加测试，没有编造回访。
 
 ## 六、答辩前自查（能脱稿讲再勾）
 

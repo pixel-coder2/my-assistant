@@ -97,8 +97,14 @@
 
 - `docs/security-case.md` 记录从初版 AI 协作代码中复现的“模型标题夹带 ESC 控制序列并原样进入终端输出”问题，包含修改前真实探针、影响、根因、修复、回归测试和残余风险。
 - 回归测试：`test_terminal_escape_in_model_title_is_rejected_and_never_survives`、`test_control_chars_in_course_are_rejected`、`test_input_control_characters_are_removed_before_storage` 等。
-- 未做真实用户试用、双模型对比或自写 Skill；这些奖励项需要真实用户、真实模型调用或额外约定的产物，不虚构数据。
+
+### 8.3 真实用户试用
+
+- 2026-12-19，非项目成员同学 A（已同意匿名记录）按 README 实际跑通 `add`、`list`、`remind --days 7`、`done`、`stats` 和无密钥 `--ai`；全程使用演示数据，没有写入真实任务。
+- 同学 A 认可提醒结果并愿意继续使用，原始卡点、反馈原话与建议记录在 `docs/user-trial.md`。
+- 按反馈落地的改动：README 补充普通 PowerShell 打开方式（明确**不需要管理员**）、`remind --days` 多个示例；CLI 的无可用 AI 配置提示增加 `ASSISTANT_API_KEY`、`openai` 和 README 指引，并在 CLI 测试中断言。
+- 没有在修改后再次请同学 A 复测；未做双模型对比或自写 Skill。这些奖励项需要真实模型调用或额外产物，不虚构数据。
 
 ## 9. 完成定义
 
-从仓库根目录运行 `python -m unittest discover -s tests -v`，**72 个测试**全绿（含 8 个 MCP 测试）；按 README 的无密钥流程现场跑通 `add → list → remind → done → rm → stats`；`python -m unittest tests.test_mcp -v` 全绿；`git log --oneline` 至少有 8 条有意义的提交；文档中的验收编号、测试名和实际行为一致，加分项只记录真实完成的 MCP 服务器和安全案例。
+从仓库根目录运行 `python -m unittest discover -s tests -v`，**72 个测试**全绿（含 8 个 MCP 测试）；按 README 的无密钥流程现场跑通 `add → list → remind → done → rm → stats`；`python -m unittest tests.test_mcp -v` 全绿；`git log --oneline` 至少有 8 条有意义的提交；文档中的验收编号、测试名和实际行为一致，加分项只记录真实完成的 MCP 服务器、安全案例和 1 次真实用户试用。

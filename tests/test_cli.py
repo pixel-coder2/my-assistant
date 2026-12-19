@@ -71,6 +71,8 @@ class CliTests(TempDirMixin, unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("已添加", out)
         self.assertIn("已自动降级", out)
+        self.assertIn("ASSISTANT_API_KEY", out)
+        self.assertIn("README", out)
         self.assertEqual(len(self.read_db()), 1)
 
     def test_describe_parse_never_pretends_model_was_used(self):

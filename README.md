@@ -5,14 +5,16 @@
 
 - 适合谁：课程作业、实验报告、小测等截止事项容易看漏的同学（命令行本地工具）。
 - 一句话演示：`python -m src.cli add "#编译原理 重要：下周三提交实验报告"` → 截止 2026-12-23、优先级高、课程“编译原理”、标题“实验报告”。
-- 诚信说明：自动测试不联网、不调用真实付费 API；真实模型适配器用桩 SDK 验证调用契约。没有虚构用户试用或双模型对比。已完成两项加分项：自带零依赖 stdio MCP 服务器，以及可复核的终端控制字符安全案例。
+- 诚信说明：自动测试不联网、不调用真实付费 API；真实模型适配器用桩 SDK 验证调用契约，没有虚构用户反馈或双模型对比数据。已完成三项加分项：自带零依赖 stdio MCP 服务器、终端控制字符安全案例、1 次真实同学试用。
 
 ## 5 分钟跑起来
 
 环境：Python 3.8+（本机验证用 Python 3.14），核心与测试无需 `pip install`。以下 PowerShell 命令都在**仓库根目录**执行。
 
+> **第一次用 PowerShell？** 按 Win 键，输入并打开 **Windows PowerShell**（普通窗口即可，**不需要管理员身份**）。下面的代码块第一行会进入本机项目目录；如果项目放在别处，只改那一行路径。看到 `PS C:\...\my-assistant>` 提示符后再继续。
+
 ```powershell
-cd my-assistant
+cd "C:\Users\20439\WorkBuddy\2026-12-17-12-11-17\my-assistant"
 
 # 1) 自动测试：72 个，固定日期、独立临时目录、不需要密钥或网络
 python -m unittest discover -s tests -v
@@ -62,6 +64,15 @@ $ python -m src.cli stats
 | `rm <ID前缀>` | 删除任务；空 ID、歧义前缀会被拒绝且不改数据 |
 | `stats` | 总数 / 已完成 / 待办 / 逾期（未完成且截止日早于今天） |
 
+常用提醒示例（PowerShell）：
+
+```powershell
+python -m src.cli remind             # 默认看未来 7 天
+python -m src.cli remind --days 3    # 只看未来 3 天
+python -m src.cli remind --days 0    # 只看今天
+python -m src.cli remind --days 30   # 看未来 30 天
+```
+
 支持的日期写法：`2026-12-25`、`2026/12/25`、`2026年12月25日`、`12月25日`、`12/25`、`今天/明天/后天/大后天`、`3天后`、`2周后`、`周五/本周五/下周三/下下周三`、`月底/月末`。无日期时默认**明天**并在内部标记 `date_inferred`；不带年份按当年处理。完整规则和边界见 [docs/spec.md](docs/spec.md)。
 
 ## 配置 AI（可选）
@@ -84,7 +95,7 @@ python -m src.cli add "下周五前把机器学习作业交了，重要" --ai
 $ python -m src.cli add "明天提交英语作文" --ai
 已添加 [01ea10df] 英语作文
 截止: 2026-12-18 | 优先级: 中 | 课程: 未标注
-解析: 规则解析（AI 未配置或缺少 SDK，已自动降级）
+解析: 规则解析（未检测到可用 AI 配置，已自动降级；设置 ASSISTANT_API_KEY 并安装 openai 后重试，详见 README 的“配置 AI（可选）”）
 ```
 
 真实的 OpenAI 调用需要你自备密钥后手动验证；自动测试用 `FakeModel` 和假 SDK client 验证代码路径，不把未跑过的网络调用写成已验证。
@@ -122,6 +133,12 @@ python -m src.mcp_server
 
 初始 AI 协作代码里的 `validate_model_output` 只检查了标题非空和长度，带 ESC 的模型标题会被接受并原样打印到终端。修复前探针输出、根因、修复方式、回归测试和残余风险都整理在 [docs/security-case.md](docs/security-case.md)；这不是虚构案例，`test_terminal_escape_in_model_title_is_rejected_and_never_survives` 等测试可以复跑。
 
+## 加分项三：真实用户试用（2026-12-19）
+
+非项目成员同学 A（已同意匿名记录）按 README 实际完成了添加、列表、提醒、完成、统计和无密钥 `--ai`；认为提醒结果正确，也愿意继续使用。原始反馈、卡住的地方、我们逐条核实后的处理都记录在 [docs/user-trial.md](docs/user-trial.md)。
+
+反馈后实际做了三处改进：README 写明普通 PowerShell 即可、**不需要管理员**并提供进入项目目录的说明；`--ai` 未配置时提示 `ASSISTANT_API_KEY` 和 README 的配置章节；README 补充 `remind --days 0/3/30` 示例。没有在修改后再次请同学 A 复测，也不把没有发生的回访写成已验证。
+
 ## 测试与验收
 
 ```powershell
@@ -148,7 +165,7 @@ python -m unittest discover -s tests -v    # 72 tests OK
 5. **数据损坏会不会静默写坏？** 不会。损坏 JSON、非数组顶层、字段类型错误都明确抛 `ValidationError`；保存用同目录临时文件 + `fsync` + `os.replace`；测试确认没有 `.tmp` 残留。
 6. **依赖真实且最小吗？** 是。核心只用标准库；`openai>=1.0` 只供真实 `--ai` 适配器可选使用；测试用 `FakeModel` 和桩 SDK，不靠 mock 网络假装真实集成。
 7. **测试独立可重复吗？** 是。72 个 `unittest`（含 8 个 MCP 协议/工具测试），固定日期 `2026-12-17`、独立临时目录、不联网、不需要真实 key；一条命令全绿。
-8. **文档与提交诚实一致吗？** 是。AC1–AC6、B1–B10 与实际测试名逐条对应；`docs/ai-log.md` 保留修改前探针输出、失败断言和修正；当前 Git 历史为 14 条按逻辑拆分的提交，没有虚构用户反馈或模型对比数据。
+8. **文档与提交诚实一致吗？** 是。AC1–AC6、B1–B10 与实际测试名逐条对应；`docs/ai-log.md` 保留修改前探针输出、失败断言和修正；当前 Git 历史为 15 条按逻辑拆分的提交，没有虚构用户反馈或模型对比数据。
 
 完整的 AI 协作规则和 8 问清单在 [AGENTS.md](AGENTS.md)；逐条协作记录与 200 字反思在 [docs/ai-log.md](docs/ai-log.md)。
 
@@ -164,7 +181,8 @@ my-assistant/
 ├── docs/
 │   ├── spec.md               一页纸规格：范围 / 非目标 / AC / 边界
 │   ├── ai-log.md             AI 协作日志、真实探针、200 字反思、答辩速记
-│   └── security-case.md      ESC 终端转义漏洞的复现、根因、修复与验证
+│   ├── security-case.md      ESC 终端转义漏洞的复现、根因、修复与验证
+│   └── user-trial.md         同学 A 的真实试用原始记录、建议与处理
 ├── src/
 │   ├── models.py             Task 数据模型、字段校验、控制字符检查
 │   ├── parser.py             规则解析器（无模型兜底）
@@ -199,4 +217,4 @@ my-assistant/
 - 提醒只在运行 `remind` 时打印，没有后台常驻、系统通知或微信/邮件推送；不自动读课程群，需要用户把一句话交给 `add`。
 - 只解析**日期**，不解析具体时刻/时区/农历/节假日；同一天内的排序用优先级，不按钟点。
 - 不写年份的日期按当年处理，已过去的日期照实保存（可用于补记逾期任务），不自动跨年。
-- 自动测试不调用真实大模型；真实 API 需要自备密钥手动验证。已完成自有 MCP stdio 服务器和安全案例；没有做 Skill、真实用户试用、双模型对比，也不虚构这些证据。MCP 只覆盖 tools 子集，未实现 resources/prompts/HTTP 传输，未在第三方 GUI 客户端实测。
+- 自动测试不调用真实大模型；真实 API 需要自备密钥手动验证。已完成自有 MCP stdio 服务器、安全案例和 1 次真实同学试用；没有做 Skill 和双模型对比，也不虚构这些证据。MCP 只覆盖 tools 子集，未实现 resources/prompts/HTTP 传输，未在第三方 GUI 客户端实测。

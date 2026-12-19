@@ -34,7 +34,11 @@ def describe_parse(parsed: ParseResult, ai_requested: bool, model_available: boo
     if not ai_requested:
         return "规则解析"
     if not model_available:
-        return "规则解析（AI 未配置或缺少 SDK，已自动降级）"
+        return (
+            "规则解析（未检测到可用 AI 配置，已自动降级；"
+            "设置 ASSISTANT_API_KEY 并安装 openai 后重试，"
+            "详见 README 的“配置 AI（可选）”）"
+        )
     if parsed.fallback_reason:
         return f"规则解析（{parsed.fallback_reason}，已自动降级）"
     return "规则解析（AI 不可用，已自动降级）"
