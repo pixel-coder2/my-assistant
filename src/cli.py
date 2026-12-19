@@ -85,14 +85,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _db_path() -> Path:
+def db_path_from_env() -> Path:
     configured = os.environ.get("ASSISTANT_DB", "").strip()
     return Path(configured) if configured else DEFAULT_DB
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    store = TaskStore(_db_path())
+    store = TaskStore(db_path_from_env())
     today = date.today()
 
     try:

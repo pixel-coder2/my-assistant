@@ -5,7 +5,7 @@
 
 - 适合谁：课程作业、实验报告、小测等截止事项容易看漏的同学（命令行本地工具）。
 - 一句话演示：`python -m src.cli add "#编译原理 重要：下周三提交实验报告"` → 截止 2026-12-23、优先级高、课程“编译原理”、标题“实验报告”。
-- 诚信说明：自动测试不联网、不调用真实付费 API；真实模型适配器用桩 SDK 验证调用契约。没有虚构用户试用或双模型对比。
+- 诚信说明：自动测试不联网、不调用真实付费 API；真实模型适配器用桩 SDK 验证调用契约。没有虚构用户试用或双模型对比。已完成两项加分项：自带零依赖 stdio MCP 服务器，以及可复核的终端控制字符安全案例。
 
 ## 5 分钟跑起来
 
@@ -14,7 +14,7 @@
 ```powershell
 cd my-assistant
 
-# 1) 自动测试：64 个，固定日期、独立临时目录、不需要密钥或网络
+# 1) 自动测试：72 个，固定日期、独立临时目录、不需要密钥或网络
 python -m unittest discover -s tests -v
 
 # 2) 用单独的演示数据文件，避免碰真实任务（该 json 已被 .gitignore 忽略）
@@ -89,10 +89,43 @@ $ python -m src.cli add "明天提交英语作文" --ai
 
 真实的 OpenAI 调用需要你自备密钥后手动验证；自动测试用 `FakeModel` 和假 SDK client 验证代码路径，不把未跑过的网络调用写成已验证。
 
+## 加分项一：项目专属 MCP 服务器（零第三方依赖）
+
+`src/mcp_server.py` 是一个可被 MCP 客户端启动的 stdio 服务器：stdin/stdout 逐行收发 JSON-RPC 2.0，只实现工具调用所需的 `initialize / ping / tools/list / tools/call` 子集。它不需要官方 MCP SDK，也没有复制业务逻辑；每个工具调用都复用同一个 `TaskService`，所以提醒窗口、ID 前缀、输入校验和 AI 降级规则与 CLI 完全一致。
+
+启动方式（由 MCP 客户端执行，不需要你手动一直开着；手动直接运行会等待 stdin 输入）：
+
+```powershell
+python -m src.mcp_server
+```
+
+工具：`add_task`（可选 `use_ai=true`）、`list_tasks`、`remind_tasks(days=7)`、`complete_task(id_prefix)`、`remove_task(id_prefix)`、`stats`。无密钥时 `add_task(use_ai=true)` 同样降级；校验失败以工具结果 `isError: true` 返回，未知工具是 JSON-RPC `-32602`；stdout 只写协议消息，不打印日志。
+
+客户端配置示例（把 `cwd` 换成你的项目实际绝对路径；可选的 `use_ai` 需要密钥时，把密钥放在环境变量中，不要写进 JSON）：
+
+```json
+{
+  "mcpServers": {
+    "deadline-assistant": {
+      "command": "python",
+      "args": ["-m", "src.mcp_server"],
+      "cwd": "C:/path/to/my-assistant",
+      "env": {"ASSISTANT_DB": "D:/deadline-data/tasks.json"}
+    }
+  }
+}
+```
+
+验证：`python -m unittest tests.test_mcp -v`（8 个测试，覆盖初始化、协议版本、工具列表、全流程、错误参数、未知工具与坏 JSON）。另用真实子进程通过 stdin/stdout 冒烟验证了初始化和 `add_task` / `list_tasks`；未在 Claude Desktop、Cursor 等具体第三方客户端里实测。
+
+## 加分项二：终端控制字符安全案例
+
+初始 AI 协作代码里的 `validate_model_output` 只检查了标题非空和长度，带 ESC 的模型标题会被接受并原样打印到终端。修复前探针输出、根因、修复方式、回归测试和残余风险都整理在 [docs/security-case.md](docs/security-case.md)；这不是虚构案例，`test_terminal_escape_in_model_title_is_rejected_and_never_survives` 等测试可以复跑。
+
 ## 测试与验收
 
 ```powershell
-python -m unittest discover -s tests -v    # 64 tests OK
+python -m unittest discover -s tests -v    # 72 tests OK
 ```
 
 | 验收 | 覆盖内容 | 主要测试 |
@@ -114,8 +147,8 @@ python -m unittest discover -s tests -v    # 64 tests OK
 4. **用户输入有边界保护吗？** 有。空/纯空白、非字符串、>500 字、控制字符、负数/过大提醒天数、空或歧义 ID 都有测试；空 ID 不再可能匹配全部任务。
 5. **数据损坏会不会静默写坏？** 不会。损坏 JSON、非数组顶层、字段类型错误都明确抛 `ValidationError`；保存用同目录临时文件 + `fsync` + `os.replace`；测试确认没有 `.tmp` 残留。
 6. **依赖真实且最小吗？** 是。核心只用标准库；`openai>=1.0` 只供真实 `--ai` 适配器可选使用；测试用 `FakeModel` 和桩 SDK，不靠 mock 网络假装真实集成。
-7. **测试独立可重复吗？** 是。64 个 `unittest`，固定日期 `2026-12-17`、独立临时目录、不联网、不需要真实 key；一条命令全绿。
-8. **文档与提交诚实一致吗？** 是。AC1–AC6、B1–B10 与实际测试名逐条对应；`docs/ai-log.md` 保留修改前探针输出、失败断言和修正；当前 Git 历史为 13 条按逻辑拆分的提交，没有虚构用户反馈或模型对比数据。
+7. **测试独立可重复吗？** 是。72 个 `unittest`（含 8 个 MCP 协议/工具测试），固定日期 `2026-12-17`、独立临时目录、不联网、不需要真实 key；一条命令全绿。
+8. **文档与提交诚实一致吗？** 是。AC1–AC6、B1–B10 与实际测试名逐条对应；`docs/ai-log.md` 保留修改前探针输出、失败断言和修正；当前 Git 历史为 14 条按逻辑拆分的提交，没有虚构用户反馈或模型对比数据。
 
 完整的 AI 协作规则和 8 问清单在 [AGENTS.md](AGENTS.md)；逐条协作记录与 200 字反思在 [docs/ai-log.md](docs/ai-log.md)。
 
@@ -130,21 +163,24 @@ my-assistant/
 ├── .gitignore                 密钥、任务 JSON、缓存、临时文件
 ├── docs/
 │   ├── spec.md               一页纸规格：范围 / 非目标 / AC / 边界
-│   └── ai-log.md             AI 协作日志、真实探针、200 字反思、答辩速记
+│   ├── ai-log.md             AI 协作日志、真实探针、200 字反思、答辩速记
+│   └── security-case.md      ESC 终端转义漏洞的复现、根因、修复与验证
 ├── src/
 │   ├── models.py             Task 数据模型、字段校验、控制字符检查
 │   ├── parser.py             规则解析器（无模型兜底）
 │   ├── ai.py                 模型适配器 + 严格输出校验 + FakeModel
 │   ├── store.py              JSON 原子持久化与严格加载
 │   ├── service.py            业务逻辑：增删、排序、提醒、统计
-│   └── cli.py                命令行参数、格式化、降级提示
+│   ├── cli.py                命令行参数、格式化、降级提示
+│   └── mcp_server.py         零依赖 stdio MCP 服务器（复用 TaskService）
 └── tests/
     ├── support.py            独立临时目录与固定测试日期
     ├── test_parser.py        17 个规则解析测试
     ├── test_service.py       14 个 AC 与排序/边界测试
     ├── test_ai.py            16 个假模型、校验与适配器契约测试
     ├── test_edge.py          10 个边界、存储与密钥隔离测试
-    └── test_cli.py           7 个真实命令流程测试
+    ├── test_cli.py           7 个真实命令流程测试
+    └── test_mcp.py           8 个 MCP 协议、工具与错误路径测试
 ```
 
 ## 设计取舍与代码导览（答辩用）
@@ -154,7 +190,8 @@ my-assistant/
 - **数据怎么保证不丢？** `TaskStore.save` 先写同目录临时文件并 `fsync`，再用 `os.replace` 原子替换；`load` 对损坏 JSON 和畸形记录明确报错，不擅自覆盖用户数据。
 - **为什么 `list` 不把已完成挪到最后？** AC2 明确要按截止日升序；完成状态用“已完成”标出，`remind` 才过滤。两件事分开，行为可检验。
 - **为什么空 ID 会出大事？** Python 中 `"abcd".startswith("")` 为真，空串会匹配所有任务；现在所有 ID 操作统一走 `_resolve`：空串报错，命中多条报歧义，找不到才返回未找到。
-- **读代码顺序**：`models.py`（字段约束）→ `parser.py`（无模型时怎么抽）→ `ai.py`（模型边界与降级）→ `service.py`（业务与窗口）→ `store.py`（原子写）→ `cli.py`（命令和展示）。
+- **加分项 MCP 怎么讲？** 它是标准协议的适配层，不是第二个业务系统：stdio 读写 JSON-RPC，`tools/call` 找到工具处理函数后调用 `TaskService`；错误分协议层（未知工具 → JSON-RPC error）和工具层（参数/业务校验 → `isError: true`）。协议消息在 stdout，诊断日志不能混入 stdout。
+- **读代码顺序**：`models.py`（字段约束）→ `parser.py`（无模型时怎么抽）→ `ai.py`（模型边界与降级）→ `service.py`（业务与窗口）→ `store.py`（原子写）→ `cli.py`（命令和展示）→ `mcp_server.py`（MCP 适配层）。
 - **答辩故事**：`docs/ai-log.md` 的“答辩速记”里写了“空 ID 前缀把任务删光”的发现、探针、修复和回归测试，可以直接用 2 分钟讲。
 
 ## 已知边界（诚实说明）
@@ -162,4 +199,4 @@ my-assistant/
 - 提醒只在运行 `remind` 时打印，没有后台常驻、系统通知或微信/邮件推送；不自动读课程群，需要用户把一句话交给 `add`。
 - 只解析**日期**，不解析具体时刻/时区/农历/节假日；同一天内的排序用优先级，不按钟点。
 - 不写年份的日期按当年处理，已过去的日期照实保存（可用于补记逾期任务），不自动跨年。
-- 自动测试不调用真实大模型；真实 API 需要自备密钥手动验证。本次没有做真实用户试用、双模型对比、MCP/Skill 加分项，也不虚构这些证据。
+- 自动测试不调用真实大模型；真实 API 需要自备密钥手动验证。已完成自有 MCP stdio 服务器和安全案例；没有做 Skill、真实用户试用、双模型对比，也不虚构这些证据。MCP 只覆盖 tools 子集，未实现 resources/prompts/HTTP 传输，未在第三方 GUI 客户端实测。

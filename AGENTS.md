@@ -1,7 +1,7 @@
 # AGENTS.md — 给 AI 编程助手的项目规则
 
 > 这是本项目真实使用的 AI 协作规则：开始改代码前先读 `docs/spec.md`、`README.md`
-> 和 `docs/ai-log.md`。如果用户要求与这些规则冲突，先说清影响并取得确认，不要默默越界。
+> 和 `docs/ai-log.md`（涉及输出安全时再读 `docs/security-case.md`）。如果用户要求与这些规则冲突，先说清影响并取得确认，不要默默越界。
 
 ## 1. 不可妥协的项目边界
 
@@ -10,6 +10,7 @@
 - **密钥只在环境变量** `ASSISTANT_API_KEY` 中读取（模型名 `ASSISTANT_MODEL`）。不得写进源码、测试、文档、示例、提交历史、日志或异常消息；不得新增接收密钥的命令行参数。
 - **模型输出是 untrusted input**：必须在 `ai.validate_model_output` 逐字段校验后再转成任务；不能直接 `Task(**payload)`，也不能绕过校验“先跑通”。
 - **业务核心不依赖模型**：增删改查、排序、提醒窗口、统计都在 `service.py`/`store.py`；不要把模型调用塞进这些路径。
+- **MCP 只是适配层**：`src/mcp_server.py` 的六个工具必须复用 `TaskService`，不要复制一套业务规则；stdio 的 stdout 只能写协议 JSON，不能混入 `print` 日志。协议层错误走 JSON-RPC error，工具参数/业务校验错误放工具结果的 `isError: true`。
 - 数据只写本地 JSON；不允许为了让演示好看而提交真实任务数据、`.env`、密钥或用户隐私。
 - 保持范围小。新增功能前先看 `docs/spec.md` 的 Non-goals；超出范围的想法写进建议，不直接做。
 
@@ -21,6 +22,7 @@
 - ID 匹配只接受**唯一前缀**；空 ID、有歧义的前缀必须拒绝且不修改数据。不要让空串的 `startswith("")` 匹配所有任务。
 - 模型日期只接受严格的 `YYYY-MM-DD` 或 `null`；`2026-12-22garbage`、带时间的字符串、`2026-02-30` 都不合法。
 - 任何依赖必须是真实、必要的；`.env.example` 只列变量名并留空；`.gitignore` 必须覆盖 `.env*`、`*.key`、任务 `*.json`、缓存与临时文件。
+- MCP 工具输入同样经过 `TaskService`/`Task` 校验，不能因为“调用方是 AI”就跳过长度、控制字符、ID 前缀或提醒窗口限制。
 
 ## 3. 改代码的固定流程
 
@@ -32,9 +34,10 @@
 
 ## 4. 测试要求
 
-- 所有验收标准 AC1–AC6、至少 3 条边界、至少 1 条假模型测试必须存在且可重复；当前完整套件 64 个测试。
+- 所有验收标准 AC1–AC6、至少 3 条边界、至少 1 条假模型测试必须存在且可重复；当前完整套件 **72 个测试**（其中 8 个 `test_mcp.py` 覆盖 MCP 协议和工具）。
 - 日期相关断言固定 `TODAY = 2026-12-17`；每个用例使用独立临时目录，禁止读写真实的 `~/.deadline_assistant/tasks.json`。
 - 自动测试不联网、不需要真实密钥；真实 OpenAI 适配器用桩 client 测调用契约，模型分支用 `FakeModel` 测合法、非法与异常。
+- MCP 测试用 `io.StringIO` 覆盖 stdio 行协议，并至少用真实子进程冒烟验证 `python -m src.mcp_server`；没有第三方客户端实测时不能写成“已在 Cursor/Claude Desktop 验证”。
 - 测试必须检查**行为结果**（字段值、顺序、数量、不变量），不要只断言“函数不报错”。
 
 ## 5. AI 协作日志规则
@@ -49,13 +52,14 @@
 4. **用户输入有边界保护吗？** 有。空/纯空白、非字符串、>500 字、控制字符、非法天数、负数、空/歧义 ID 都有校验与测试。
 5. **数据损坏会不会静默写坏？** 不会。损坏 JSON/非数组/畸形记录抛 `ValidationError`；保存走临时文件原子替换；测试确认不残留 `.tmp`。
 6. **依赖真实且最小吗？** 是。核心零第三方依赖；`openai` 只在真实 `--ai` 适配器可选使用；测试用假模型和桩 SDK，不靠 mock 网络假装集成。
-7. **测试独立可重复吗？** 是。64 个 unittest；固定日期、独立临时目录、无网络/无真实密钥；`python -m unittest discover -s tests -v` 全绿。
-8. **文档和提交诚实一致吗？** 是。AC/边界编号逐一对应实际测试名；README 写实际命令和降级行为；`git log` 是真实的递增提交，不写虚构的用户反馈或模型对比。
+7. **测试独立可重复吗？** 是。72 个 unittest（含 8 个 MCP 测试）；固定日期、独立临时目录、无网络/无真实密钥；`python -m unittest discover -s tests -v` 全绿。
+8. **文档和提交诚实一致吗？** 是。AC/边界编号逐一对应实际测试名；README 写实际命令和降级行为；`git log` 是真实的递增提交，不写虚构的用户反馈、模型对比或未实测的第三方客户端；加分项只写真正做完的 MCP 和安全案例。
 
 ## 7. 常用验证命令（仓库根目录）
 
 ```powershell
 python -m unittest discover -s tests -v
+python -m unittest tests.test_mcp -v
 python -m src.cli list
 python -m src.cli remind --days 7
 git log --oneline

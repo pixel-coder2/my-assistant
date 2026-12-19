@@ -82,6 +82,23 @@
 
 不做 GUI/网页/移动端，不做多用户、云同步或数据库；不做后台常驻、系统通知、邮件/微信推送（提醒只在运行 `remind` 时打印）；不自动读取课程群，用户手动把一句话交给 `add`；不解析具体时刻、时区、农历或节假日；不做编辑、延后、重复任务、搜索、导出、撤销；不做通用问答。以上都留给后续迭代，不进入本次范围。
 
-## 8. 完成定义
+## 8. 加分项（v1 附加交付）
 
-从仓库根目录运行 `python -m unittest discover -s tests -v`，64 个测试全绿；按 README 的无密钥流程现场跑通 `add → list → remind → done → rm → stats`；`git log --oneline` 至少有 8 条有意义的提交；文档中的验收编号、测试名和实际行为一致。
+### 8.1 项目专属 MCP stdio 服务器
+
+- 入口 `python -m src.mcp_server`，零第三方依赖；stdin/stdout 逐行收发 JSON-RPC 2.0，stdout 只写协议消息。
+- 支持 `initialize`、`ping`、`tools/list`、`tools/call`；声明并实现 6 个工具：`add_task`、`list_tasks`、`remind_tasks`、`complete_task`、`remove_task`、`stats`。
+- 每个工具复用 `TaskService`，不复制业务规则；`add_task` 的 `use_ai=true` 沿用同一模型校验/降级边界；缺密钥也仍按规则添加。
+- 错误分层：未知工具/非法协议请求走 JSON-RPC `error`（如 `-32602`、`-32601`）；工具参数或业务校验失败写进工具结果 `isError: true`，不能导致服务器崩溃。
+- 自动测试 `tests/test_mcp.py` 共 8 个：初始化与协议版本、工具列表、全流程、提醒窗口/完成、删除/统计、错误参数、未知工具、坏 JSON 后继续服务；另用真实子进程 `python -m src.mcp_server` 通过 stdin/stdout 冒烟验证。未在 Claude Desktop/Cursor 等第三方 GUI 客户端实测，不写成已验证。
+- 不实现 resources、prompts、sampling、HTTP/SSE 传输；这是有边界的“工具型 MCP 服务器”，不是完整 MCP 平台。
+
+### 8.2 终端控制字符安全案例
+
+- `docs/security-case.md` 记录从初版 AI 协作代码中复现的“模型标题夹带 ESC 控制序列并原样进入终端输出”问题，包含修改前真实探针、影响、根因、修复、回归测试和残余风险。
+- 回归测试：`test_terminal_escape_in_model_title_is_rejected_and_never_survives`、`test_control_chars_in_course_are_rejected`、`test_input_control_characters_are_removed_before_storage` 等。
+- 未做真实用户试用、双模型对比或自写 Skill；这些奖励项需要真实用户、真实模型调用或额外约定的产物，不虚构数据。
+
+## 9. 完成定义
+
+从仓库根目录运行 `python -m unittest discover -s tests -v`，**72 个测试**全绿（含 8 个 MCP 测试）；按 README 的无密钥流程现场跑通 `add → list → remind → done → rm → stats`；`python -m unittest tests.test_mcp -v` 全绿；`git log --oneline` 至少有 8 条有意义的提交；文档中的验收编号、测试名和实际行为一致，加分项只记录真实完成的 MCP 服务器和安全案例。
